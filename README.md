@@ -177,7 +177,7 @@ The interface is in Indonesian. The names in bold are its labels.
 | To… | Do this |
 | --- | --- |
 | **Play in the room** | Click **DEVICE INI** (This device) in the player bar so that it shows **RUANGAN** (Room), then pick a song. |
-| **Listen in the browser to what a room plays** | In room mode, click **Join Audio** and choose the zone. |
+| **Listen in the browser to what a room plays** | In room mode, click **Join Audio** (only an icon on small screens) and choose the zone. |
 | **Connect a speaker** | Run `snapclient -h <server> -p 1750` for the first zone, port 1751 for the second, and so on. |
 | **Make a playlist** | Open **Library Saya** (My library), then **Buat Playlist Baru** (New playlist). |
 | **Play another zone's playlist** | Open **Outlet Play** and choose the zone. |
