@@ -259,7 +259,6 @@ The tests use `zones.example.ini` and need no Navidrome or MPD. GitHub Actions r
 ### Known limits
 
 **Interface**
-- On a phone held upright, song titles are cut off, and the queue button and the mode switch are below the edge of the screen. Turn the phone sideways to use them.
 - The browser expects Navidrome on port 4533 of the same host name, with the same protocol as the page.
 
 **Announcements**

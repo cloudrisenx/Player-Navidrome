@@ -1710,7 +1710,7 @@ function ensureSnapwebButton() {
     if (!document.getElementById('btn-snapweb-ui')) {
         const modeBtn = document.getElementById('modeToggle');
         if (modeBtn) {
-            const btnHtml = `<button id="btn-snapweb-ui" style="margin-right: 12px; background: rgba(30, 215, 96, 0.15); border: 1px solid rgba(30, 215, 96, 0.4); color: #1ed760; border-radius: 20px; padding: 6px 12px; font-size: 11px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: 0.2s; text-transform: uppercase; letter-spacing: 0.5px;" onclick="openSnapwebModal(event)"><i class='bx bx-podcast' style="font-size: 14px;"></i> Join Audio</button>`;
+            const btnHtml = `<button id="btn-snapweb-ui" title="Join Audio" aria-label="Join Audio" onclick="openSnapwebModal(event)"><i class='bx bx-podcast' style="font-size: 14px;"></i> <span>Join Audio</span></button>`;
             modeBtn.insertAdjacentHTML('beforebegin', btnHtml);
         }
     }

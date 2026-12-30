@@ -96,11 +96,8 @@
         border-top: 1px solid #222;
     }
 
-    .controls {
-        order: 0;
-        width: auto;
-        flex: 1;
-    }
+    .controls { order: 0; }
+    .controls .ctrl-btns { gap: 16px; }
 
     .track-info {
         order: 0;
@@ -121,7 +118,13 @@
     .volume-container {
         order: 0;
         padding-right: 0;
+        min-width: 0;
+        gap: 8px;
     }
+    .mode-switch, #btn-snapweb-ui, #queueBtn { margin-right: 0 !important; }
+    /* Hanya ikon, supaya tombolnya tidak menutupi kontrol lain */
+    #btn-snapweb-ui { padding: 8px; }
+    #btn-snapweb-ui span { display: none; }
 
     /* =================================================================== */
     /* LANGKAH 4: PANEL ANTRIAN (QUEUE) FIT TO SCREEN & FIX BUG CLOSE      */
@@ -155,15 +158,22 @@
         /* Hanya turun baris (wrap) jika HP sedang berdiri (Portrait) */
         .player-bar {
             flex-wrap: wrap;
+            height: auto;
             padding: 12px calc(12px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
         }
-        .controls { order: 1; width: 100%; flex: none; }
-        .track-info { order: 2; flex-grow: 1; }
+        .controls { order: 1; width: 100%; max-width: none; flex: none; }
+        .track-info { order: 2; flex: 1 1 0; min-width: 0; }
         .volume-container { order: 3; }
-        
-        .controls .ctrl-btns {
-            gap: 16px;
-        }
+
+        /* Judul lagu lengkap: kolom album disembunyikan, judul boleh turun baris */
+        .col-album { display: none; }
+        .col-title { width: auto; }
+        td.col-title { white-space: normal; }
+        td.col-title > div { gap: 10px !important; }
+        .col-idx { width: 32px; }
+        .col-dur { width: 120px; }
+        .search-box input { min-width: 0; }
+        th, td { padding-left: 4px; padding-right: 4px; }
         .play-main-btn {
             font-size: 40px;
         }
@@ -182,7 +192,13 @@
             padding-top: 4px;
             padding-bottom: calc(4px + env(safe-area-inset-bottom));
         }
+        .track-info { min-width: 110px; }
         .track-info img { width: 40px; height: 40px; }
         #volumeIcon, #volumeSlider { display: none; }
     }
+}
+
+/* HP sangat sempit: judul lagu lebih penting daripada cover */
+@media (max-width: 359px) and (orientation: portrait) {
+    .track-info img, td.col-title img { display: none; }
 }

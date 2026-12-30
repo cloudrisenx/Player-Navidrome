@@ -91,8 +91,10 @@
 
         .player-bar { background: #000000; height: 90px; display: flex; align-items: center; justify-content: space-between; padding: 0 calc(16px + env(safe-area-inset-right)) env(safe-area-inset-bottom) calc(16px + env(safe-area-inset-left)); border-top: 1px solid #282828; flex-shrink: 0; z-index: 50; }
         .track-info { display: flex; align-items: center; gap: 14px; width: 30%; min-width: 180px; }
-        .track-info img { width: 56px; height: 56px; border-radius: 6px; background: #282828; object-fit: cover; box-shadow: 0 4px 12px rgba(0,0,0,0.4); }
-        .controls { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: 40%; max-width: 722px; }
+        .track-info > div { min-width: 0; }
+        #c_title, #c_artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .track-info img { flex-shrink: 0; width: 56px; height: 56px; border-radius: 6px; background: #282828; object-fit: cover; box-shadow: 0 4px 12px rgba(0,0,0,0.4); }
+        .controls { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; flex: 1 1 0; min-width: 0; max-width: 722px; }
         .ctrl-btns { display: flex; align-items: center; gap: 24px; font-size: 20px; color: var(--muted); }
         .ctrl-btns i { transition: all 0.2s; cursor: pointer; }
         .ctrl-btns i:hover:not(.active) { color: #fff; }
@@ -111,10 +113,11 @@
         .volume-container:hover input[type=range]::-webkit-slider-thumb { transform: scale(1.2); }
         #seekSlider { flex: 1; }
         
-        .volume-container { display: flex; align-items: center; gap: 12px; justify-content: flex-end; color: var(--muted); width: 30%; min-width: 180px; padding-right: 8px; }
+        .volume-container { display: flex; align-items: center; gap: 12px; justify-content: flex-end; color: var(--muted); flex-shrink: 0; min-width: 30%; padding-right: 8px; }
         #volumeSlider { width: 90px; }
         
-        .mode-switch { display: flex; align-items: center; gap: 6px; background: #282828; padding: 8px 14px; border-radius: 20px; cursor: pointer; font-size: 11px; font-weight: 700; color: var(--muted); transition: 0.3s; margin-right: 15px; border: 1px solid #333; text-transform: uppercase; }
+        .mode-switch { display: flex; align-items: center; gap: 6px; background: #282828; padding: 8px 14px; border-radius: 20px; cursor: pointer; font-size: 11px; font-weight: 700; color: var(--muted); transition: 0.3s; margin-right: 15px; border: 1px solid #333; text-transform: uppercase; white-space: nowrap; }
+        #btn-snapweb-ui { margin-right: 12px; background: rgba(30, 215, 96, 0.15); border: 1px solid rgba(30, 215, 96, 0.4); color: var(--accent); border-radius: 20px; padding: 6px 12px; font-size: 11px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-transform: uppercase; letter-spacing: 0.5px; white-space: nowrap; }
         .mode-switch:hover { color: #fff; background: #333; }
         .mode-switch.alone { background: var(--accent); color: #000; border-color: var(--accent); }
 
