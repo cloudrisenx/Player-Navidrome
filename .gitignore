@@ -3,21 +3,25 @@ __pycache__/
 *.pyc
 venv/
 .venv/
+
+# Local configuration
 .env
+zones.ini
 
 # Logs and runtime state
 *.log
-web_player.log
+*.tmp
 interrupt_state.json
 antrian/
 static/uploads/
 
-# User playlist files (saved as [username].json in root)
+# User playlist files (saved as [username].json in the project folder)
 *.json
 
-# Docker & Navidrome Persistent Data
+# Docker and Navidrome data
 navidrome_data/
 music/
 music_compressed/
+
 .DS_Store
 Thumbs.db

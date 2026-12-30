@@ -20,6 +20,4 @@ document.addEventListener('DOMContentLoaded', () => {
             document.getElementById('loginBtn').innerHTML = "Memproses <i class='bx bx-loader-alt bx-spin'></i>";
         });
     }
-
-    console.log("Sistem Log-in GriyaPlayer Siap.");
 });

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-echo "=== 🚀 Menjalankan Inisialisasi GriyaPlayer Container ==="
+echo "=== 🚀 Menjalankan Inisialisasi Player Navidrome Container ==="
 
 # 1. Jalankan generator konfigurasi dynamic
 python3 generate_configs.py

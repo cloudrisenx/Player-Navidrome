@@ -17,9 +17,8 @@ for root, dirs, files in os.walk("."):
             
             try:
                 audio = MP3(filepath, ID3=EasyID3)
-                title = audio.get("title", ["Unknown"])[0]
-                artist = audio.get("artist", ["Unknown"])[0]
-                key = f"{artist} - {title}".strip()
+                # Tanpa judul atau artis, lagu yang berbeda bisa terlihat sama: pakai nama file
+                key = f"{audio['artist'][0]} - {audio['title'][0]}".strip()
             except:
                 key = f"[NO METADATA] {file}"
             
@@ -44,7 +43,7 @@ for key, paths in duplicates.items():
 
         # Preview & Pilihan
         while True:
-            pilihan = input("\nPilih aksi:\n1. Hapus semua kecuali yang pertama (REKOMENDASI)\n2. Skip (biarkan)\n3. Hapus SEMUA duplikat\nMasukkan 1/2/3: ").strip()
+            pilihan = input("\nPilih aksi:\n1. Hapus semua kecuali yang pertama (REKOMENDASI)\n2. Skip (biarkan)\n3. Hapus SEMUA, termasuk yang pertama\nMasukkan 1/2/3: ").strip()
             
             if pilihan == "1":
                 # Hapus semua kecuali yang pertama
@@ -62,7 +61,7 @@ for key, paths in duplicates.items():
                 break
                 
             elif pilihan == "3":
-                confirm = input("⚠️  Yakin hapus SEMUA? (y/n): ").strip().lower()
+                confirm = input("⚠️  Yakin hapus SEMUA? Tidak ada salinan yang tersisa. (y/n): ").strip().lower()
                 if confirm == "y":
                     for path in paths:
                         try:

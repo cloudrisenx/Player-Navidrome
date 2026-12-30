@@ -25,13 +25,8 @@ RUN mkdir -p /usr/share/snapserver/snapweb \
     && chown -R mpd:audio /usr/share/snapserver
 
 # 3. Install Python Dependencies secara global
-RUN pip3 install --no-cache-dir \
-    Flask \
-    requests \
-    python-mpd2 \
-    edge-tts \
-    gunicorn \
-    werkzeug
+COPY requirements.txt /tmp/requirements.txt
+RUN pip3 install --no-cache-dir -r /tmp/requirements.txt
 
 # 4. Konfigurasi direktori dan user system
 WORKDIR /var/www/navidrome/web

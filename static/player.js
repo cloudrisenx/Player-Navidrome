@@ -42,6 +42,16 @@ let interruptAudio = new Audio();
 let lastInterruptTime = parseInt(sessionStorage.getItem('lastInterruptTime')) || 0;
 let isInterrupting = false;
 
+// Judul lagu, nama playlist, dan nama file berasal dari luar: escape sebelum masuk ke innerHTML
+function esc(text) {
+    return String(text ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+}
+
+// Nilai string untuk argumen di dalam atribut onclick="..."
+function jsArg(text) {
+    return esc(JSON.stringify(String(text ?? '')));
+}
+
 function formatTime(seconds) {
     if (!seconds || isNaN(seconds)) return "0:00";
     let h = Math.floor(seconds / 3600);
@@ -75,9 +85,9 @@ function getBestCoverId(songId) {
 function getCoverUrl(id) {
     if(!currentAuth.u) return "";
     if(!id || id === "0" || id === "undefined" || id === "null") {
-        return `${NAVIDROME}/rest/getCoverArt.view?id=0&u=${currentAuth.u}&t=${currentAuth.t}&s=${currentAuth.s}&v=1.12.0&c=GP`;
+        return `${NAVIDROME}/rest/getCoverArt.view?id=0&u=${currentAuth.u}&t=${currentAuth.t}&s=${currentAuth.s}&v=1.12.0&c=PlayerNavidrome`;
     }
-    return `${NAVIDROME}/rest/getCoverArt.view?id=${id}&u=${currentAuth.u}&t=${currentAuth.t}&s=${currentAuth.s}&v=1.12.0&c=GP`;
+    return `${NAVIDROME}/rest/getCoverArt.view?id=${encodeURIComponent(id)}&u=${currentAuth.u}&t=${currentAuth.t}&s=${currentAuth.s}&v=1.12.0&c=PlayerNavidrome`;
 }
 
 function attachAudioEvents(audioEl) {
@@ -110,7 +120,7 @@ function attachAudioEvents(audioEl) {
             let tot = audioEl.duration || 0;
             
             // Simpan detik pemutaran secara real-time
-            localStorage.setItem('gp_local_time', cur);
+            localStorage.setItem('player_local_time', cur);
 
             document.getElementById('t_cur').innerText = formatTime(cur);
             document.getElementById('t_max').innerText = formatTime(tot);
@@ -202,7 +212,7 @@ function fetchMissingMetadata(ids) {
     ids.forEach(id => {
         if (id && !songCache[id] && !isFetchingCache[id]) {
             isFetchingCache[id] = true;
-            fetch(`${NAVIDROME}/rest/getSong.view?id=${id}&u=${currentAuth.u}&t=${currentAuth.t}&s=${currentAuth.s}&v=1.12.0&c=GP&f=json`)
+            fetch(`${NAVIDROME}/rest/getSong.view?id=${encodeURIComponent(id)}&u=${currentAuth.u}&t=${currentAuth.t}&s=${currentAuth.s}&v=1.12.0&c=PlayerNavidrome&f=json`)
             .then(r => {
                 if (r.status === 401) { window.location.replace(window.BASE_URL + '/'); return {}; }
                 return r.json();
@@ -290,12 +300,11 @@ function setActiveNav(id) {
 }
 
 // ================ ADMIN ROLE & PAGING SYSTEM ================
-let isAdmin = false;
+let isAdmin = window.IS_ADMIN;
 
 function checkAdminRole() {
     if (!currentAuth.u) return;
-    if (currentAuth.u.toLowerCase() === 'admin' || currentAuth.u.toLowerCase() === 'griyapersada') {
-        isAdmin = true;
+    if (isAdmin) {
         if (!document.getElementById('admin-panel')) {
             const sidebar = document.querySelector('.sidebar');
             const adminHtml = `
@@ -380,12 +389,12 @@ function createUploadItemHTML(filename) {
     <div style="display: flex; align-items: center; justify-content: space-between; background: var(--elevated); padding: 12px; border-radius: 6px; margin-bottom: 8px; border: 1px solid #333;">
         <div style="display: flex; align-items: center; gap: 12px; overflow: hidden;">
             <i class='bx bxs-file-audio' style="font-size: 24px; color: #ff4d4d;"></i>
-            <div style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: #fff;">${filename}</div>
+            <div style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: #fff;">${esc(filename)}</div>
         </div>
         <div style="display:flex; gap: 8px;">
-            <button class="btn-green" style="margin: 0; padding: 6px 12px; background: #ff4d4d; color: #fff; font-size: 11px;" onclick="playInterruption('${filename}')">Siarkan ke Semua</button>
+            <button class="btn-green" style="margin: 0; padding: 6px 12px; background: #ff4d4d; color: #fff; font-size: 11px;" onclick="playInterruption(${jsArg(filename)})">Siarkan ke Semua</button>
             <!-- HAPUS FILE FISIK -->
-            <button class="btn-green" style="margin: 0; padding: 6px 10px; background: transparent; border: 1px solid #ff4d4d; color: #ff4d4d; font-size: 11px;" onclick="deleteUploadFile(this, '${filename}')">Hapus</button>
+            <button class="btn-green" style="margin: 0; padding: 6px 10px; background: transparent; border: 1px solid #ff4d4d; color: #ff4d4d; font-size: 11px;" onclick="deleteUploadFile(this, ${jsArg(filename)})">Hapus</button>
         </div>
     </div>`;
 }
@@ -521,8 +530,8 @@ async function loadSidebarPlaylists() {
         const res = await fetchRes.json();
         if(res.status === "success" && res.data) {
             const html = res.data.map(p => `
-                <div class="nav-item" style="padding: 10px 12px; font-size: 13px;" onclick="openPlaylist('${p.name.replace(/'/g, "\\'").replace(/"/g, '&quot;')}')">
-                    <i class='bx bxs-playlist' style="font-size: 18px;"></i> ${p.name}
+                <div class="nav-item" style="padding: 10px 12px; font-size: 13px;" onclick="openPlaylist(${jsArg(p.name)})">
+                    <i class='bx bxs-playlist' style="font-size: 18px;"></i> ${esc(p.name)}
                 </div>
             `).join('');
             document.getElementById('sidebar-playlists').innerHTML = html;
@@ -682,10 +691,10 @@ async function loadPlaylists() {
                 const coverSrc = (p.songs && p.songs.length > 0) ? getCoverUrl(getBestCoverId(p.songs[0])) : getCoverUrl(0);
                 return `
                 <div class="album-card" style="position: relative;">
-                    <i class='bx bx-trash' title="Hapus Playlist" style="position: absolute; top: 12px; right: 12px; font-size: 20px; color: #ff4d4d; background: rgba(0,0,0,0.6); padding: 6px; border-radius: 50%; cursor: pointer; z-index: 2; transition: 0.2s;" onclick="event.stopPropagation(); deletePlaylist('${p.name.replace(/'/g, "\\'").replace(/"/g, '&quot;')}')"></i>
-                    <div onclick="openPlaylist('${p.name.replace(/'/g, "\\'").replace(/"/g, '&quot;')}')" style="cursor: pointer;">
+                    <i class='bx bx-trash' title="Hapus Playlist" style="position: absolute; top: 12px; right: 12px; font-size: 20px; color: #ff4d4d; background: rgba(0,0,0,0.6); padding: 6px; border-radius: 50%; cursor: pointer; z-index: 2; transition: 0.2s;" onclick="event.stopPropagation(); deletePlaylist(${jsArg(p.name)})"></i>
+                    <div onclick="openPlaylist(${jsArg(p.name)})" style="cursor: pointer;">
                         <img src="${coverSrc}" onerror="this.onerror=null; this.src='${getCoverUrl(0)}';">
-                        <div class="a-title">${p.name}</div>
+                        <div class="a-title">${esc(p.name)}</div>
                         <div class="a-artist"><i class='bx bx-list-music' style="margin-right:4px;"></i>${p.songs ? p.songs.length : 0} Lagu</div>
                     </div>
                 </div>`;
@@ -750,8 +759,8 @@ async function openPlaylist(name) {
             <div class="playlist-search-area" style="margin-top: 0; padding-top: 0; border-top: none; margin-bottom: 30px;">
                 <div class="search-box" style="margin-bottom: 16px;">
                     <i class='bx bx-search' style="font-size: 20px; color: var(--muted)"></i>
-                    <input type="text" id="plSearchInput" placeholder="Cari lagu untuk ditambahkan ke playlist..." onkeyup="if(event.key === 'Enter') searchForPlaylist('${name.replace(/'/g, "\\'").replace(/"/g, '&quot;')}')">
-                    <button class="btn-add-outline" onclick="searchForPlaylist('${name.replace(/'/g, "\\'").replace(/"/g, '&quot;')}')">Cari</button>
+                    <input type="text" id="plSearchInput" placeholder="Cari lagu untuk ditambahkan ke playlist..." onkeyup="if(event.key === 'Enter') searchForPlaylist(${jsArg(name)})">
+                    <button class="btn-add-outline" onclick="searchForPlaylist(${jsArg(name)})">Cari</button>
                     <button class="btn-add-outline" style="border-color: #ff4d4d; color: #ff4d4d;" onclick="resetPlaylistSearch()">Reset</button>
                 </div>
                 <div id="plSearchResults"></div>
@@ -766,13 +775,13 @@ async function openPlaylist(name) {
                     <td class="col-title">
                         <div style="display:flex; align-items:center; gap:16px">
                             <img src="${getCoverUrl(s.coverArt || s.id)}" onerror="this.onerror=null; this.src='${getCoverUrl(0)}';" style="width:40px;height:40px;border-radius:4px;object-fit:cover;">
-                            <div><div style="font-weight:600;color:#fff">${s.title}</div><div style="font-size:12px;color:var(--muted)">${s.artist}</div></div>
+                            <div><div style="font-weight:600;color:#fff">${esc(s.title)}</div><div style="font-size:12px;color:var(--muted)">${esc(s.artist)}</div></div>
                         </div>
                     </td>
-                    <td class="col-album">${s.album || '-'}</td>
+                    <td class="col-album">${esc(s.album || '-')}</td>
                     <td class="col-dur">
                         ${Math.floor(s.duration/60)}:${(s.duration%60).toString().padStart(2,'0')}
-                        <i class='bx bx-trash' style="font-size: 16px; margin-left: 8px; cursor:pointer; color:#ff4d4d;" title="Hapus" onclick="event.stopPropagation(); removeFromPlaylist('${s.id}', '${name.replace(/'/g, "\\'").replace(/"/g, '&quot;')}')"></i>
+                        <i class='bx bx-trash' style="font-size: 16px; margin-left: 8px; cursor:pointer; color:#ff4d4d;" title="Hapus" onclick="event.stopPropagation(); removeFromPlaylist('${s.id}', ${jsArg(name)})"></i>
                     </td>
                 </tr>`).join('');
             html += `</tbody></table>`;
@@ -804,11 +813,11 @@ async function searchForPlaylist(playlistName) {
                     <div style="display:flex; align-items:center; gap:12px">
                         <img src="${getCoverUrl(s.coverArt || s.id)}" onerror="this.onerror=null; this.src='${getCoverUrl(0)}';" style="width:40px; border-radius:4px;">
                         <div>
-                            <div style="color:#fff; font-weight:600; font-size:14px;">${s.title}</div>
-                            <div style="color:var(--muted); font-size:12px;">${s.artist}</div>
+                            <div style="color:#fff; font-weight:600; font-size:14px;">${esc(s.title)}</div>
+                            <div style="color:var(--muted); font-size:12px;">${esc(s.artist)}</div>
                         </div>
                     </div>
-                    <button class="btn-add-outline" onclick="addToPlaylistDirect('${s.id}', '${playlistName.replace(/'/g, "\\'").replace(/"/g, '&quot;')}')">Tambah</button>
+                    <button class="btn-add-outline" onclick="addToPlaylistDirect('${s.id}', ${jsArg(playlistName)})">Tambah</button>
                 </div>
             `).join('');
             document.getElementById('plSearchResults').innerHTML = html;
@@ -836,9 +845,9 @@ async function promptAddToPlaylistModal(songId) {
             listDiv.innerHTML = res.data.map(p => {
                 const coverSrc = (p.songs && p.songs.length > 0) ? getCoverUrl(getBestCoverId(p.songs[0])) : getCoverUrl(0);
                 return `
-                <div class="pl-item" onclick="addToPlaylistDirect('${songId}', '${p.name.replace(/'/g, "\\'").replace(/"/g, '&quot;')}', true)">
+                <div class="pl-item" onclick="addToPlaylistDirect('${songId}', ${jsArg(p.name)}, true)">
                     <img src="${coverSrc}" onerror="this.onerror=null; this.src='${getCoverUrl(0)}';">
-                    <div class="pl-name">${p.name}</div>
+                    <div class="pl-name">${esc(p.name)}</div>
                     <i class='bx bx-list-plus' style="color:var(--muted); font-size: 24px;"></i>
                 </div>`;
             }).join('');
@@ -911,9 +920,9 @@ function openMultiAddModal() {
             listDiv.innerHTML = res.data.map(p => {
                 const coverSrc = (p.songs && p.songs.length > 0) ? getCoverUrl(getBestCoverId(p.songs[0])) : getCoverUrl(0);
                 return `
-                <div class="pl-item" onclick="processMultiAdd('${p.name.replace(/'/g, "\\'").replace(/"/g, '&quot;')}')">
+                <div class="pl-item" onclick="processMultiAdd(${jsArg(p.name)})">
                     <img src="${coverSrc}" onerror="this.onerror=null; this.src='${getCoverUrl(0)}';">
-                    <div class="pl-name">${p.name}</div>
+                    <div class="pl-name">${esc(p.name)}</div>
                     <i class='bx bx-list-plus' style="color:var(--muted); font-size: 24px;"></i>
                 </div>`;
             }).join('');
@@ -967,14 +976,14 @@ async function processMultiAdd(playlistName) {
 
 // ================ TOAST NOTIFICATION ================
 function showToast(message) {
-    let toast = document.getElementById('gp-toast');
+    let toast = document.getElementById('toast');
     if (!toast) {
         toast = document.createElement('div');
-        toast.id = 'gp-toast';
+        toast.id = 'toast';
         toast.style.cssText = "position: fixed; bottom: 110px; left: 50%; transform: translateX(-50%) translateY(20px); background: var(--accent); color: #000; padding: 10px 20px; border-radius: 30px; font-size: 13px; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,0.5); opacity: 0; pointer-events: none; transition: all 0.3s cubic-bezier(0.3, 0, 0.2, 1); z-index: 9999; display: flex; align-items: center; gap: 8px;";
         document.body.appendChild(toast);
     }
-    toast.innerHTML = `<i class='bx bx-check-circle' style='font-size:18px;'></i> ${message}`;
+    toast.innerHTML = `<i class='bx bx-check-circle' style='font-size:18px;'></i> ${esc(message)}`;
     
     void toast.offsetWidth;
     toast.style.transform = "translateX(-50%) translateY(0)";
@@ -1061,10 +1070,10 @@ function renderSongTable(songs, playlistName = null, containerId = 'dynamic-cont
                 <td class="col-title">
                     <div style="display:flex; align-items:center; gap:16px">
                         <img src="${getCoverUrl(s.coverArt || s.id)}" loading="lazy" style="width:40px;height:40px;border-radius:4px; object-fit:cover;" onerror="this.onerror=null; this.src='${getCoverUrl(0)}';">
-                        <div><div style="font-weight:600;color:#fff;margin-bottom:2px;">${s.title}</div><div style="font-size:12px;color:var(--muted)">${s.artist}</div></div>
+                        <div><div style="font-weight:600;color:#fff;margin-bottom:2px;">${esc(s.title)}</div><div style="font-size:12px;color:var(--muted)">${esc(s.artist)}</div></div>
                     </div>
                 </td>
-                <td class="col-album">${s.album || '-'}</td>
+                <td class="col-album">${esc(s.album || '-')}</td>
                 <td class="col-dur" style="overflow: visible !important; min-width: 120px;">
                     ${Math.floor(s.duration/60)}:${(s.duration%60).toString().padStart(2,'0')}
                     <i class='bx bx-list-plus' style="font-size: 22px; margin-left: 12px; cursor:pointer;" title="Tambah ke Playlist" onclick="event.stopPropagation(); promptAddToPlaylistModal('${s.id}')"></i>
@@ -1079,10 +1088,10 @@ function renderSongTable(songs, playlistName = null, containerId = 'dynamic-cont
 function renderAlbumGrid(albums) {
     let html = `<div class="album-grid">`;
     html += albums.map(a => `
-        <div class="album-card" onclick="openAlbum('${a.id}', '${a.name.replace(/'/g, "\\'").replace(/"/g, '&quot;')}')">
+        <div class="album-card" onclick="openAlbum('${a.id}', ${jsArg(a.name)})">
             <img src="${getCoverUrl(a.coverArt || a.id)}" loading="lazy" onerror="this.onerror=null; this.src='${getCoverUrl(0)}';">
-            <div class="a-title">${a.name}</div>
-            <div class="a-artist"><i class='bx bx-album' style="margin-right:4px;"></i>${a.artist || 'Unknown Artist'}</div>
+            <div class="a-title">${esc(a.name)}</div>
+            <div class="a-artist"><i class='bx bx-album' style="margin-right:4px;"></i>${esc(a.artist || 'Unknown Artist')}</div>
         </div>`).join('');
     html += `</div>`;
     document.getElementById('dynamic-content').innerHTML = html;
@@ -1140,7 +1149,7 @@ async function putarSatu(id, fromQueue = false) {
     currentPlayingId = localQueue[idx];
     
     if (isPlayAlone) {
-        activeAudio.src = `${NAVIDROME}/rest/stream?id=${currentPlayingId}&u=${currentAuth.u}&t=${currentAuth.t}&s=${currentAuth.s}&v=1.12.0&c=GP`;
+        activeAudio.src = `${NAVIDROME}/rest/stream?id=${currentPlayingId}&u=${currentAuth.u}&t=${currentAuth.t}&s=${currentAuth.s}&v=1.12.0&c=PlayerNavidrome`;
         activeAudio.play().catch(() => {});
         
         let sCache = songCache[currentPlayingId] || {};
@@ -1643,9 +1652,9 @@ async function cmd(method) {
             let title = sd ? sd.title : "Memuat nama lagu...";
             let artist = sd ? sd.artist : "";
             return `
-            <div class="queue-item ${i === activeIdx ? "active" : ""}" onclick="putarSatu('${sid}', true)">
+            <div class="queue-item ${i === activeIdx ? "active" : ""}" onclick="putarSatu(${jsArg(sid)}, true)">
                 <div class="queue-item-info">
-                    ${i+1}. ${title} <br><small>${artist}</small>
+                    ${i+1}. ${esc(title)} <br><small>${esc(artist)}</small>
                 </div>
                 <i class='bx bx-trash' style="font-size: 18px; color: #ff4d4d; opacity: 0.8; transition: 0.2s;" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.8" title="Hapus dari antrian" onclick="event.stopPropagation(); removeFromQueue(${i})"></i>
             </div>
@@ -1719,28 +1728,19 @@ window.openSnapwebModal = function(e) {
             <h3 style="color: #4caf50; margin-bottom: 15px;"><i class='bx bx-podcast'></i> Pilih Ruangan Audio</h3>
             <p style="font-size: 12px; color: var(--muted); margin-bottom: 20px;">Pilih ruangan mana yang ingin Anda dengarkan bersama.</p>
             <div style="display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto; text-align: left;">
-                ${Object.entries({
-                    8000: 'GriyaPersada', 8001: 'Jagat', 8002: 'Dialog',
-                    8003: 'Hugo', 8004: 'Khayangan', 8005: 'OO"bakso',
-                    8006: 'Maruti', 8007: 'RamaShinta', 8008: 'LokalFarm',
-                    8009: 'FO', 8010: 'VGM', 8011: 'Anjani', 8012: 'Pancasona'
-                }).map(([port, name]) => {
-                    let snapPort = 1780 + (parseInt(port) - 8000);
-                    let isMe = (typeof STREAM_PORT !== 'undefined' && parseInt(STREAM_PORT) === parseInt(port));
+                ${window.ZONES.map(zone => {
+                    let isMe = parseInt(window.STREAM_PORT) === zone.stream_port;
                     let color = isMe ? '#4caf50' : '#fff';
                     let borderColor = isMe ? '#4caf50' : '#333';
                     let icon = isMe ? 'bx-home-heart' : 'bx-door-open';
                     let textSuffix = isMe ? ' (Ruangan Saya)' : '';
                     
-                    return "<button class='btn-add-outline' style='justify-content: flex-start; color: " + color + "; border-color: " + borderColor + "; padding: 10px;' onclick=\"window.open('http://" + host + ":" + snapPort + "/', '_blank'); document.getElementById('roomSelectModal').remove();\"><i class='bx " + icon + "' style='font-size: 18px; margin-right: 8px;'></i> " + name + textSuffix + "</button>";
+                    return "<button class='btn-add-outline' style='justify-content: flex-start; color: " + color + "; border-color: " + borderColor + "; padding: 10px;' onclick=\"window.open('http://" + host + ":" + zone.snap_port + "/', '_blank'); document.getElementById('roomSelectModal').remove();\"><i class='bx " + icon + "' style='font-size: 18px; margin-right: 8px;'></i> " + esc(zone.name) + textSuffix + "</button>";
                 }).join('')}
             </div>
         </div>
     </div>`;
     document.body.insertAdjacentHTML('beforeend', modalHtml);
-}
-
-window.closeSnapwebModal = function(e) {
 }
 
 // ================= OUTLET PLAY (READ-ONLY) =================
@@ -1773,12 +1773,10 @@ async function loadOutlets() {
         if(res.status === "success" && res.data.length > 0) {
             let html = '<div class="album-grid">';
             html += res.data.map(u => {
-                let safeUser = u.username.replace(/'/g, "\\'").replace(/"/g, '&quot;');
-                let safeName = u.name.replace(/'/g, "\\'").replace(/"/g, '&quot;');
                 return `
-                <div class="album-card" onclick="loadOutletPlaylists('${safeUser}', '${safeName}')" style="cursor: pointer; text-align: center; padding: 20px; background: var(--elevated); border: 1px solid #333;">
+                <div class="album-card" onclick="loadOutletPlaylists(${jsArg(u.username)}, ${jsArg(u.name)})" style="cursor: pointer; text-align: center; padding: 20px; background: var(--elevated); border: 1px solid #333;">
                     <i class='bx bx-store-alt' style="font-size: 48px; color: #ff4d4d; margin-bottom: 10px;"></i>
-                    <div class="a-title" style="text-transform: capitalize; font-size: 16px; margin-bottom: 4px;">${u.name}</div>
+                    <div class="a-title" style="text-transform: capitalize; font-size: 16px; margin-bottom: 4px;">${esc(u.name)}</div>
                     <div class="a-artist" style="color: var(--muted);">Lihat Playlist</div>
                 </div>`;
             }).join('');
@@ -1795,7 +1793,7 @@ async function loadOutletPlaylists(targetUser, targetName) {
     document.getElementById('dynamic-content').innerHTML = `<p style="text-align:center; padding:40px;"><i class='bx bx-loader-alt bx-spin' style="font-size: 24px; color:var(--muted)"></i></p>`;
     
     try {
-        const fetchRes = await fetch(`api/outlet/playlists?user=${targetUser}`);
+        const fetchRes = await fetch(`api/outlet/playlists?user=${encodeURIComponent(targetUser)}`);
         if (fetchRes.status === 401) { window.location.replace(window.BASE_URL + '/'); return; }
         const res = await fetchRes.json();
 
@@ -1803,14 +1801,11 @@ async function loadOutletPlaylists(targetUser, targetName) {
             let html = '<div class="album-grid">';
             html += res.data.map(p => {
                 const coverSrc = (p.songs && p.songs.length > 0) ? getCoverUrl(getBestCoverId(p.songs[0])) : getCoverUrl(0);
-                let safeTargetUser = targetUser.replace(/'/g, "\\'").replace(/"/g, '&quot;');
-                let safeTargetName = targetName.replace(/'/g, "\\'").replace(/"/g, '&quot;');
-                let safePlName = p.name.replace(/'/g, "\\'").replace(/"/g, '&quot;');
                 return `
                 <div class="album-card" style="position: relative;">
-                    <div onclick="openOutletPlaylist('${safeTargetUser}', '${safeTargetName}', '${safePlName}')" style="cursor: pointer;">
+                    <div onclick="openOutletPlaylist(${jsArg(targetUser)}, ${jsArg(targetName)}, ${jsArg(p.name)})" style="cursor: pointer;">
                         <img src="${coverSrc}" onerror="this.onerror=null; this.src='${getCoverUrl(0)}';">
-                        <div class="a-title">${p.name}</div>
+                        <div class="a-title">${esc(p.name)}</div>
                         <div class="a-artist"><i class='bx bx-list-music' style="margin-right:4px;"></i>${p.songs ? p.songs.length : 0} Lagu</div>
                     </div>
                 </div>`;
@@ -1830,7 +1825,7 @@ async function openOutletPlaylist(targetUser, targetName, playlistName) {
     document.getElementById('dynamic-content').innerHTML = `<p style="text-align:center; padding:40px;"><i class='bx bx-loader-alt bx-spin' style="font-size: 24px; color:var(--muted)"></i></p>`;
 
     try {
-        const fetchRes = await fetch(`api/outlet/playlist/get?user=${targetUser}&name=${encodeURIComponent(playlistName)}`);
+        const fetchRes = await fetch(`api/outlet/playlist/get?user=${encodeURIComponent(targetUser)}&name=${encodeURIComponent(playlistName)}`);
         if (fetchRes.status === 401) { window.location.replace(window.BASE_URL + '/'); return; }
         const res = await fetchRes.json();
 
@@ -1846,10 +1841,10 @@ async function openOutletPlaylist(targetUser, targetName, playlistName) {
                     <td class="col-title">
                         <div style="display:flex; align-items:center; gap:16px">
                             <img src="${getCoverUrl(s.coverArt || s.id)}" loading="lazy" style="width:40px;height:40px;border-radius:4px;object-fit:cover;" onerror="this.onerror=null; this.src='${getCoverUrl(0)}';">
-                            <div><div style="font-weight:600;color:#fff;margin-bottom:2px;">${s.title}</div><div style="font-size:12px;color:var(--muted)">${s.artist}</div></div>
+                            <div><div style="font-weight:600;color:#fff;margin-bottom:2px;">${esc(s.title)}</div><div style="font-size:12px;color:var(--muted)">${esc(s.artist)}</div></div>
                         </div>
                     </td>
-                    <td class="col-album">${s.album || '-'}</td>
+                    <td class="col-album">${esc(s.album || '-')}</td>
                     <td class="col-dur">
                         ${Math.floor(s.duration/60)}:${(s.duration%60).toString().padStart(2,'0')}
                         <!-- HANYA TOMBOL ANTRIAN, TIDAK ADA TOMBOL DELETE/EDIT KARENA INI READ-ONLY -->
@@ -1876,12 +1871,12 @@ function saveLocalState() {
         isLoopActive,
         userAddedCount
     };
-    localStorage.setItem('gp_local_state', JSON.stringify(state));
+    localStorage.setItem('player_local_state', JSON.stringify(state));
 }
 
 function restoreLocalState() {
     try {
-        const saved = localStorage.getItem('gp_local_state');
+        const saved = localStorage.getItem('player_local_state');
         if (saved) {
             const parsed = JSON.parse(saved);
             localQueue = parsed.localQueue || [];
@@ -1892,9 +1887,9 @@ function restoreLocalState() {
             userAddedCount = parsed.userAddedCount || 0;
 
             if (currentPlayingId) {
-                activeAudio.src = `${NAVIDROME}/rest/stream?id=${currentPlayingId}&u=${currentAuth.u}&t=${currentAuth.t}&s=${currentAuth.s}&v=1.12.0&c=GP`;
+                activeAudio.src = `${NAVIDROME}/rest/stream?id=${currentPlayingId}&u=${currentAuth.u}&t=${currentAuth.t}&s=${currentAuth.s}&v=1.12.0&c=PlayerNavidrome`;
                 
-                const savedTime = localStorage.getItem('gp_local_time');
+                const savedTime = localStorage.getItem('player_local_time');
                 if (savedTime) {
                     activeAudio.addEventListener('loadedmetadata', function onMeta() {
                         activeAudio.currentTime = parseFloat(savedTime);
@@ -1927,7 +1922,7 @@ function restoreLocalState() {
 
 window.addEventListener('beforeunload', () => {
     if (isPlayAlone && currentPlayingId) {
-        localStorage.setItem('gp_local_time', activeAudio.currentTime);
+        localStorage.setItem('player_local_time', activeAudio.currentTime);
     }
 });
 

@@ -6,8 +6,8 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <title>GP Player Web</title>
-    <link rel="icon" type="image/png" href="{{ url_for('static', filename='gp.png') }}" />
+    <title>Player Navidrome</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icon.svg') }}" />
     
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link href="https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css" rel="stylesheet" />
@@ -137,7 +137,7 @@
 
     <div class="main-container">
         <div class="sidebar">
-            <div class="logo"><i class='bx bx-equalizer'></i> GP Player</div>
+            <div class="logo"><i class='bx bx-equalizer'></i> Player Navidrome</div>
             
             <div class="user-profile">
                 <div class="avatar"><i class='bx bxs-user'></i></div>
@@ -250,6 +250,8 @@
     <script>
         window.STREAM_PORT = "{{ stream_port }}";
         window.BASE_URL = "{{ base_url }}";
+        window.ZONES = {{ zones|tojson }};
+        window.IS_ADMIN = {{ is_admin|tojson }};
         function togglePanel(panelId) { document.getElementById(panelId).classList.toggle('open'); }
         function toggleSidebar() {
             document.querySelector('.sidebar').classList.toggle('open');

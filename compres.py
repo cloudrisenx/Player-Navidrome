@@ -28,9 +28,11 @@ def compress_audio():
                 input_path = os.path.join(root, file)
                 rel_path = os.path.relpath(input_path, input_dir)
                 output_path = os.path.join(output_dir, rel_path)
+                # Hasil re-encode selalu MP3, jadi FLAC/WAV/M4A berganti ekstensi
+                mp3_path = os.path.splitext(output_path)[0] + '.mp3'
 
                 # 1. SKIP jika file sudah ada di folder tujuan
-                if os.path.exists(output_path):
+                if os.path.exists(output_path) or os.path.exists(mp3_path):
                     print(f"⏩ SKIP (Sudah ada): {rel_path}")
                     continue
 
@@ -55,12 +57,16 @@ def compress_audio():
                         '-codec:a', 'libmp3lame', 
                         '-b:a', '128k', 
                         '-ar', '44100',              # Paksa sample rate standar agar stabil
-                        output_path, 
+                        mp3_path, 
                         '-loglevel', 'error'
                     ]
                     subprocess.run(cmd, check=True)
                     print(f"✅ BERHASIL DI-RECOVERY: {rel_path}")
                 except subprocess.CalledProcessError:
                     print(f"❌ GAGAL TOTAL (File rusak parah): {file}")
+                    # Jangan tinggalkan hasil setengah jadi: proses berikutnya akan melewatinya
+                    if os.path.exists(mp3_path):
+                        os.remove(mp3_path)
+
 if __name__ == "__main__":
     compress_audio()

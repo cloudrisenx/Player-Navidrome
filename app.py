@@ -1,6 +1,6 @@
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify, flash
 from werkzeug.utils import secure_filename
-import requests, hashlib, random, string, json, os, time
+import requests, hashlib, random, secrets, json, os, time, threading
 import urllib.parse
 from mpd import MPDClient
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -9,8 +9,12 @@ import edge_tts
 import asyncio
 
 
+if len(config.SECRET_KEY) < 32:
+    raise RuntimeError("SECRET_KEY is missing or shorter than 32 characters. See .env.example.")
+
 app = Flask(__name__)
 app.secret_key = config.SECRET_KEY
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
 # Batasi ukuran maksimal upload dari Flask (50 MB)
@@ -20,6 +24,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_FOLDER = os.path.join(BASE_DIR, 'static', 'uploads')
 INTERRUPT_FILE = os.path.join(BASE_DIR, 'interrupt_state.json')
 QUEUE_DIR = os.path.join(BASE_DIR, 'antrian')
+AUDIO_EXTENSIONS = ('.mp3', '.wav', '.ogg', '.webm')
 
 # Buat folder antrian jika belum ada
 os.makedirs(QUEUE_DIR, exist_ok=True)
@@ -31,45 +36,65 @@ except Exception as e:
 
 @app.context_processor
 def inject_base_url():
-    return {'base_url': '/griyaplayer'}
+    return {'base_url': config.BASE_PATH}
 
 def get_navidrome_params():
-    if 'password' not in session: return {}
-    salt = ''.join(random.choices(string.ascii_letters + string.digits, k=6))
-    token = hashlib.md5((session['password'] + salt).encode('utf-8')).hexdigest()
-    return {'u': session['username'], 't': token, 's': salt, 'v': '1.16.1', 'c': 'GriyaPlayer', 'f': 'json'}
+    if 'token' not in session: return {}
+    return {'u': session['username'], 't': session['token'], 's': session['salt'], 'v': '1.16.1', 'c': 'PlayerNavidrome', 'f': 'json'}
+
+def stream_url(song_id):
+    # song_id datang dari browser: quote mencegah baris baru menjadi perintah MPD tambahan
+    p = get_navidrome_params()
+    query = urllib.parse.urlencode({'id': song_id, 'u': p['u'], 't': p['t'], 's': p['s'], 'v': '1.12.0', 'c': p['c']})
+    return f"{config.NAVIDROME_URL}/rest/stream?{query}"
 
 def get_user_config():
-    return config.USER_CONFIGS.get(session.get('username'), config.USER_CONFIGS['griyapersada'])
+    # Navidrome tidak membedakan huruf besar/kecil pada username
+    return config.USER_CONFIGS.get(session.get('username', '').lower(), config.USER_CONFIGS[config.DEFAULT_ZONE])
+
+def is_admin():
+    return session.get('username', '').lower() in config.ADMIN_USERS
+
+def write_json(path, data, **kwargs):
+    # Tulis lalu ganti, supaya proses lain tidak pernah membaca file setengah jadi
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    with open(tmp, 'w') as f:
+        json.dump(data, f, **kwargs)
+    os.replace(tmp, path)
 
 @app.before_request
 def check_auth():
     allowed_routes = ['index', 'login', 'static']
-    if request.endpoint not in allowed_routes and ('username' not in session or 'password' not in session):
+    if request.endpoint not in allowed_routes and 'token' not in session:
         if request.path.startswith('/api/'):
             return jsonify({"status": "error", "message": "Unauthorized"}), 401
         return redirect(url_for('index'))
 
 @app.route('/')
 def index():
-    if 'username' in session: return redirect(url_for('player'))
+    if 'token' in session: return redirect(url_for('player'))
     return render_template('login.html')
 
 @app.route('/login', methods=['POST'])
 def login():
-    username = request.form.get('username')
-    password = request.form.get('password')
-    
+    username = request.form.get('username', '')
+    password = request.form.get('password', '')
+
+    # Username dipakai sebagai nama file playlist dan antrian
+    if not username or '/' in username or '\\' in username:
+        flash("Username atau Password salah!", "error")
+        return redirect(url_for('index'))
+
     # Verifikasi username & password langsung ke Navidrome via API Ping
-    salt = ''.join(random.choices(string.ascii_letters + string.digits, k=6))
+    salt = secrets.token_hex(8)
     token = hashlib.md5((password + salt).encode('utf-8')).hexdigest()
-    
+
     params = {
         'u': username,
         't': token,
         's': salt,
         'v': '1.16.1',
-        'c': 'GriyaPlayer',
+        'c': 'PlayerNavidrome',
         'f': 'json'
     }
     
@@ -77,8 +102,9 @@ def login():
         res = requests.get(f"{config.NAVIDROME_URL}/rest/ping.view", params=params, timeout=5)
         if res.json().get('subsonic-response', {}).get('status') == 'ok':
             session['username'] = username
-            session['password'] = password
-            session['just_logged_in'] = True
+            # Isi cookie session bisa dibaca di browser: simpan token, bukan password
+            session['token'] = token
+            session['salt'] = salt
             return redirect(url_for('player'))
         else:
             flash("Username atau Password salah!", "error")
@@ -89,16 +115,10 @@ def login():
 
 @app.route('/player')
 def player():
-    if 'username' not in session: return redirect(url_for('index'))
-    
-    # Hapus paksaan logout, biarkan pengguna tetap login jika me-refresh browser
-    session.pop('just_logged_in', False)
-        
-    user_config = get_user_config()
-    # Ambil nama stream Snapcast dari config, default ke GriyaPersada jika tidak ada
-    snap_stream_name = user_config.get('snap_stream', 'GriyaPersada')
-    
-    return render_template('player.html', stream_port=user_config['stream_port'], username=session['username'], snap_stream_name=snap_stream_name)
+    zones = [{'name': u['snap_stream'], 'stream_port': u['stream_port'], 'snap_port': u['snap_http_port']}
+             for u in config.USER_CONFIGS.values()]
+    return render_template('player.html', stream_port=get_user_config()['stream_port'], username=session['username'],
+                           zones=zones, is_admin=is_admin())
 
 # ================= API NAVIDROME =================
 @app.route('/api/songs')
@@ -122,7 +142,7 @@ def get_songs():
         if songs is None: songs = []
         return jsonify({"status": "success", "data": songs, "auth": params})
     except requests.exceptions.RequestException as e:
-        print(f"Error fetching songs from Navidrome: {e}")
+        print(f"Error fetching songs from Navidrome: {type(e).__name__}") # pesan asli memuat token
         return jsonify({"status": "error", "message": "Gagal mengambil data lagu dari server."}), 500
 
 @app.route('/api/albums')
@@ -179,8 +199,7 @@ def read_playlists():
 def write_playlists(data):
     filepath = get_playlist_file()
     if filepath:
-        with open(filepath, 'w') as f:
-            json.dump(data, f, indent=4)
+        write_json(filepath, data, indent=4)
 
 @app.route('/api/playlists')
 def api_playlists():
@@ -334,6 +353,7 @@ def api_outlet_list():
 def api_outlet_playlists():
     target_user = request.args.get('user')
     if not target_user: return jsonify({"status": "error"}), 400
+    if target_user not in config.USER_CONFIGS: return jsonify({"status": "error"}), 404
     
     filepath = os.path.join(BASE_DIR, f"{target_user}.json")
     if os.path.exists(filepath):
@@ -350,6 +370,7 @@ def api_outlet_playlist_get():
     target_user = request.args.get('user')
     name = request.args.get('name')
     if not target_user or not name: return jsonify({"status": "error"}), 400
+    if target_user not in config.USER_CONFIGS: return jsonify({"status": "error"}), 404
     
     filepath = os.path.join(BASE_DIR, f"{target_user}.json")
     if not os.path.exists(filepath): return jsonify({"status": "error"}), 404
@@ -383,13 +404,13 @@ def api_outlet_playlist_get():
 @app.route('/api/list_interrupts', methods=['GET'])
 def list_interrupts():
     try:
-        if 'username' not in session or session['username'].lower() not in ['admin', 'griyapersada']:
+        if not is_admin():
             return jsonify({"status": "error", "message": "Unauthorized"}), 403
             
         files = []
         if os.path.exists(UPLOAD_FOLDER):
             # Masukkan juga .webm agar history rekaman Mic ikut terbaca
-            files = [f for f in os.listdir(UPLOAD_FOLDER) if f.endswith(('.mp3', '.wav', '.ogg', '.webm'))]
+            files = [f for f in os.listdir(UPLOAD_FOLDER) if f.lower().endswith(AUDIO_EXTENSIONS)]
             files.sort(key=lambda x: os.path.getmtime(os.path.join(UPLOAD_FOLDER, x)), reverse=True)
             
         return jsonify({'status': 'success', 'files': files[:3]})
@@ -399,7 +420,7 @@ def list_interrupts():
 @app.route('/api/upload_interrupt', methods=['POST'])
 def upload_interrupt():
     try:
-        if 'username' not in session or session['username'].lower() not in ['admin', 'griyapersada']:
+        if not is_admin():
             return jsonify({"status": "error", "message": "Unauthorized"}), 403
         
         if 'audio' not in request.files:
@@ -417,6 +438,9 @@ def upload_interrupt():
             print(f"[{session['username']}] Active interrupt filename: {active_filename}")
             
             filename = secure_filename(file.filename)
+            # Folder upload disajikan ke publik, jadi jangan terima HTML, SVG, dsb.
+            if not filename.lower().endswith(AUDIO_EXTENSIONS):
+                return jsonify({"status": "error", "message": "Format file tidak didukung."}), 400
             filepath = os.path.join(UPLOAD_FOLDER, filename)
             file.save(filepath)
             
@@ -442,7 +466,7 @@ def upload_interrupt():
 @app.route('/api/delete_interrupt', methods=['POST'])
 def delete_interrupt():
     try:
-        if 'username' not in session or session['username'].lower() not in ['admin', 'griyapersada']:
+        if not is_admin():
             return jsonify({"status": "error"}), 403
             
         req = request.get_json(silent=True) or {}
@@ -483,7 +507,7 @@ def delete_interrupt():
 
 @app.route('/api/clear_interrupt', methods=['POST'])
 def clear_interrupt():
-    if 'username' not in session or session['username'].lower() not in ['admin', 'griyapersada']:
+    if not is_admin():
         return jsonify({"status": "error", "message": "Unauthorized"}), 403
         
     req = request.get_json(silent=True) or {}
@@ -517,9 +541,33 @@ def clear_interrupt():
         except: pass
     return jsonify({"status": "success"})
 
+def start_interrupt(filename):
+    # Zona yang masih dijeda oleh siaran sebelumnya tetap harus dilanjutkan nanti
+    resume_ports = (get_interrupt_state() or {}).get('resume_ports', [])
+
+    # Pause SEMUA zona MPD agar Snapserver mati/mute saat siaran
+    for u_conf in config.USER_CONFIGS.values():
+        try:
+            c = MPDClient()
+            c.timeout = 2
+            c.connect("localhost", u_conf['mpd_port'])
+            if c.status().get('state') == 'play' and u_conf['mpd_port'] not in resume_ports:
+                resume_ports.append(u_conf['mpd_port'])
+            c.pause(1)
+            c.disconnect()
+        except Exception as e:
+            print(f"MPD Pause Error (port {u_conf['mpd_port']}): {e}")
+
+    write_json(INTERRUPT_FILE, {
+        "filename": filename,
+        "timestamp": int(time.time()),
+        "play_at": int(time.time() * 1000) + 3000, # Beri delay 3 detik agar semua device siap
+        "resume_ports": resume_ports
+    })
+
 @app.route('/api/tts_interrupt', methods=['POST'])
 def tts_interrupt():
-    if 'username' not in session or session['username'].lower() not in ['admin', 'griyapersada']:
+    if not is_admin():
         return jsonify({"status": "error", "message": "Unauthorized"}), 403
         
     req = request.get_json(silent=True) or {}
@@ -538,34 +586,7 @@ def tts_interrupt():
             await comm.save(filepath)
         asyncio.run(gen_tts())
         
-        # Pause SEMUA zona MPD agar Snapserver mati/mute saat siaran
-        resume_ports = []
-        try:
-            for u_name, u_conf in config.USER_CONFIGS.items():
-                try:
-                    c = MPDClient()
-                    c.timeout = 2
-                    c.connect("localhost", u_conf['mpd_port'])
-                    if c.status().get('state') == 'play':
-                        resume_ports.append(u_conf['mpd_port'])
-                    c.pause(1)
-                    c.disconnect()
-                except: pass
-        except Exception as e:
-            print(f"MPD Pause Error (TTS): {e}")
-            
-        play_at_ms = int(time.time() * 1000) + 3000 # Beri delay 3 detik agar semua device siap
-        
-        # Trigger Panggilan (Simpan status interupsi)
-        interrupt_data = {
-            "filename": filename, 
-            "timestamp": int(time.time()),
-            "play_at": play_at_ms,
-            "full_path": url_for('static', filename='uploads/' + filename),
-            "resume_ports": resume_ports
-        }
-        with open(INTERRUPT_FILE, 'w') as f:
-            json.dump(interrupt_data, f)
+        start_interrupt(filename)
             
         return jsonify({"status": "success", "filename": filename})
     except Exception as e:
@@ -574,7 +595,7 @@ def tts_interrupt():
 # SISTEM SIARAN (POLLING STATE) - MENGGANTIKAN SOCKET.IO
 @app.route('/api/trigger_interrupt', methods=['POST'])
 def trigger_interrupt():
-    if 'username' not in session or session['username'].lower() not in ['admin', 'griyapersada']:
+    if not is_admin():
         return jsonify({"status": "error", "message": "Unauthorized"}), 403
         
     req = request.get_json(silent=True) or {}
@@ -582,34 +603,7 @@ def trigger_interrupt():
     print(f"[{session['username']}] Menerima permintaan trigger interrupt untuk: {filename}")
     
     if filename:
-        # Pause SEMUA zona MPD agar Snapserver mati/mute saat siaran
-        resume_ports = []
-        try:
-            for u_name, u_conf in config.USER_CONFIGS.items():
-                try:
-                    c = MPDClient()
-                    c.timeout = 2
-                    c.connect("localhost", u_conf['mpd_port'])
-                    if c.status().get('state') == 'play':
-                        resume_ports.append(u_conf['mpd_port'])
-                    c.pause(1)
-                    c.disconnect()
-                except: pass
-        except Exception as e: 
-            print(f"MPD Stop Error: {e}")
-            
-        play_at_ms = int(time.time() * 1000) + 3000 # Beri delay 3 detik agar semua device siap
-        
-        # Catat Panggilan Baru ke dalam sistem
-        interrupt_data = {
-            "filename": filename, 
-            "timestamp": int(time.time()),
-            "play_at": play_at_ms,
-            "full_path": url_for('static', filename='uploads/' + filename), # Kirim path lengkap
-            "resume_ports": resume_ports
-        }
-        with open(INTERRUPT_FILE, 'w') as f:
-            json.dump(interrupt_data, f)
+        start_interrupt(filename)
 
         return jsonify({"status": "success"})
         
@@ -630,8 +624,7 @@ def read_queue(username):
 
 def write_queue(username, data):
     path = get_queue_file(username)
-    with open(path, 'w') as f:
-        json.dump(data, f)
+    write_json(path, data)
 
 def get_interrupt_state():
     if os.path.exists(INTERRUPT_FILE):
@@ -654,7 +647,6 @@ def mpd_sync():
         c = get_mpd()
         status = c.status()
         current = c.currentsong()
-        print(f"[{session['username']}] MPD Sync - Status: {status.get('state')}, Current Song: {current}")
         playlist_raw = c.playlistinfo()
         c.disconnect()
 
@@ -703,10 +695,8 @@ def mpd_sync():
                 if next_batch:
                     try:
                         c = get_mpd()
-                        params = get_navidrome_params()
                         for sid in next_batch:
-                            url = f"{config.NAVIDROME_URL}/rest/stream?id={sid}&u={params['u']}&t={params['t']}&s={params['s']}&v=1.12.0&c=GriyaPlayer"
-                            c.add(url)
+                            c.add(stream_url(sid))
                         c.disconnect()
                         
                         # Tambahkan ke JSON agar UI Client terupdate mulus
@@ -824,7 +814,6 @@ def queue_push():
     
     try:
         c = get_mpd()
-        params = get_navidrome_params()
         status = c.status()
         
         c.random(0) # Selalu paksa MATI (Shuffle diambil alih JSON)
@@ -834,8 +823,7 @@ def queue_push():
         if play_now or status.get('state') not in ['play', 'pause']:
             c.clear()
             for sid in ids:
-                url = f"{config.NAVIDROME_URL}/rest/stream?id={sid}&u={params['u']}&t={params['t']}&s={params['s']}&v=1.12.0&c=GriyaPlayer"
-                c.add(url)
+                c.add(stream_url(sid))
             idx = ids.index(current_id) if current_id in ids else 0
             c.play(idx)
             c.pause(1)
@@ -856,11 +844,9 @@ def queue_push():
                 
                 idx = ids.index(current_id) if current_id in ids else 0
                 for sid in ids[idx+1:]:
-                    url = f"{config.NAVIDROME_URL}/rest/stream?id={sid}&u={params['u']}&t={params['t']}&s={params['s']}&v=1.12.0&c=GriyaPlayer"
-                    c.add(url)
+                    c.add(stream_url(sid))
                 for sid in ids[:idx]:
-                    url = f"{config.NAVIDROME_URL}/rest/stream?id={sid}&u={params['u']}&t={params['t']}&s={params['s']}&v=1.12.0&c=GriyaPlayer"
-                    c.add(url)
+                    c.add(stream_url(sid))
         
         c.disconnect()
         return jsonify({"status": "success"})

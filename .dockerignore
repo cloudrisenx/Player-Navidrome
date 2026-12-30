@@ -1,0 +1,13 @@
+.git
+.env
+zones.ini
+.venv
+venv
+__pycache__
+*.json
+*.log
+antrian
+static/uploads
+music
+music_compressed
+navidrome_data
